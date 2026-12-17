@@ -23,6 +23,70 @@ export function workspaceAreaProps(name: string, order: number, label?: string) 
   } as const;
 }
 
+export type WorkspaceDirection = "left" | "down" | "up" | "right";
+
+interface Point {
+  readonly x: number;
+  readonly y: number;
+}
+
+interface RectLike {
+  readonly left: number;
+  readonly right: number;
+  readonly top: number;
+  readonly bottom: number;
+}
+
+// Borders and rounding let neighbouring areas overlap by a pixel or two.
+const EDGE_TOLERANCE = 4;
+
+/** Where the user is inside an area: the focused control's center, else the area's center. */
+function focusPointIn(area: HTMLElement, active: Element | null): Point {
+  const rect =
+    active instanceof HTMLElement && active !== area && area.contains(active)
+      ? active.getBoundingClientRect()
+      : area.getBoundingClientRect();
+  return { x: (rect.left + rect.right) / 2, y: (rect.top + rect.bottom) / 2 };
+}
+
+/**
+ * The candidate on `direction`'s side of `from`: the nearest one, as Vim moves to the adjacent
+ * window, and among equally near ones the one closest to the focus point across the move.
+ */
+export function nearestAreaToward<T>(
+  direction: WorkspaceDirection,
+  from: RectLike,
+  point: Point,
+  candidates: ReadonlyArray<{ readonly area: T; readonly rect: RectLike }>,
+): T | undefined {
+  const horizontal = direction === "left" || direction === "right";
+  let best: { area: T; gap: number; drift: number } | undefined;
+  for (const { area, rect } of candidates) {
+    const gap =
+      direction === "left"
+        ? from.left - rect.right
+        : direction === "right"
+          ? rect.left - from.right
+          : direction === "up"
+            ? from.top - rect.bottom
+            : rect.top - from.bottom;
+    if (gap < -EDGE_TOLERANCE) continue;
+    const [start, end, at] = horizontal
+      ? [rect.top, rect.bottom, point.y]
+      : [rect.left, rect.right, point.x];
+    const drift = at < start ? start - at : at > end ? at - end : 0;
+    const candidate = { area, gap: Math.max(gap, 0), drift };
+    if (
+      !best ||
+      (Math.abs(candidate.gap - best.gap) > EDGE_TOLERANCE
+        ? candidate.gap < best.gap
+        : candidate.drift < best.drift)
+    )
+      best = candidate;
+  }
+  return best?.area;
+}
+
 export interface WorkspaceFocusTarget {
   area: string;
   selector?: string;
@@ -245,7 +309,8 @@ export function createWorkspaceFocusController(doc: Document) {
     }
     return focusArea(area, restore, true, keepScroll);
   };
-  const move = (direction: 1 | -1, fromArea?: string, closingPalette = false) => {
+  // The visible areas a move can reach, in F6 order, or null while a modal or popup holds focus.
+  const navigableAreas = (closingPalette: boolean) => {
     // HTML context menus close on blur, unlike modal dialogs and Base UI popups.
     dismissContextMenu(false);
     // A palette closes before running its command. Other popups keep their focus boundary.
@@ -270,13 +335,16 @@ export function createWorkspaceFocusController(doc: Document) {
           isWorkspaceElementVisible(boundary),
       )
     )
-      return false;
-    const areas = Array.from((appModal ?? doc).querySelectorAll<HTMLElement>(AREA_SELECTOR))
+      return null;
+    return Array.from((appModal ?? doc).querySelectorAll<HTMLElement>(AREA_SELECTOR))
       .filter(isWorkspaceElementVisible)
       .sort(
         (left, right) => Number(left.dataset.workspaceOrder) - Number(right.dataset.workspaceOrder),
       );
-    if (areas.length === 0) return false;
+  };
+  const move = (direction: 1 | -1, fromArea?: string, closingPalette = false) => {
+    const areas = navigableAreas(closingPalette);
+    if (areas === null || areas.length === 0) return false;
     const activeArea = doc.activeElement?.closest<HTMLElement>(AREA_SELECTOR);
     const currentId = fromArea ?? activeArea?.dataset.workspaceArea ?? lastArea;
     // A side chat nests areas with the main chat's names, so prefer the focused element.
@@ -293,6 +361,27 @@ export function createWorkspaceFocusController(doc: Document) {
         : (current + direction + areas.length) % areas.length;
     const area = areas[index]!;
     return focusArea(area, true, false);
+  };
+  // Moves to the nearest area on one side of the focused one, like Vim's Ctrl+W h/j/k/l. Among the
+  // areas on that side, one level with the focused control wins, so leaving the sidebar from a
+  // row near the composer lands in the composer. There is no wrap-around.
+  const moveToward = (direction: WorkspaceDirection) => {
+    const areas = navigableAreas(false);
+    if (areas === null || areas.length === 0) return false;
+    const activeArea = doc.activeElement?.closest<HTMLElement>(AREA_SELECTOR);
+    const current =
+      (activeArea && areas.includes(activeArea) ? activeArea : undefined) ??
+      areas.find((area) => area.dataset.workspaceArea === lastArea);
+    if (!current) return focusArea(areas[0]!, true, false);
+    const target = nearestAreaToward(
+      direction,
+      current.getBoundingClientRect(),
+      focusPointIn(current, doc.activeElement),
+      areas
+        .filter((area) => area !== current && !area.contains(current) && !current.contains(area))
+        .map((area) => ({ area, rect: area.getBoundingClientRect() })),
+    );
+    return target ? focusArea(target, true, false) : false;
   };
 
   // Focus that drops to the body because its element was hidden, made inert, disabled, or removed
@@ -418,6 +507,10 @@ export function createWorkspaceFocusController(doc: Document) {
       cancelRequest();
       return move(direction, fromArea, closingPalette);
     },
+    moveToward: (direction: WorkspaceDirection) => {
+      cancelRequest();
+      return moveToward(direction);
+    },
     focus,
     request,
     dispose: () => {
@@ -482,6 +575,11 @@ export function startWorkspaceFocusIn(doc: Document): () => void {
 /** Moves to the next or previous visible area. `fromArea` overrides the focused area. */
 export function moveWorkspaceFocus(direction: 1 | -1, fromArea?: string, doc?: Document): boolean {
   return controllerOf(doc)?.move(direction, fromArea) ?? false;
+}
+
+/** Moves to the nearest visible area on one side of the focused one. False when there is none. */
+export function moveWorkspaceFocusToward(direction: WorkspaceDirection, doc?: Document): boolean {
+  return controllerOf(doc)?.moveToward(direction) ?? false;
 }
 
 /** Explicit user actions request focus after React has committed the destination. */

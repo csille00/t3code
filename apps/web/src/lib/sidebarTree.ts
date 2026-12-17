@@ -1,5 +1,13 @@
 const ROW = "[data-sidebar-row]";
 
+const VIM_KEYS: Readonly<Record<string, string>> = {
+  j: "ArrowDown",
+  k: "ArrowUp",
+  h: "ArrowLeft",
+  l: "ArrowRight",
+  G: "End",
+};
+
 /** Ref callback for a sidebar list; installs its keyboard navigation and returns its cleanup. */
 export function attachSidebarTree(element: HTMLElement | null) {
   return element ? installSidebarTree(element) : undefined;
@@ -15,6 +23,7 @@ export function installSidebarTree(root: HTMLElement) {
   let focusedIndex = -1;
   let ownsFocus = false;
   let contextMenuRow: HTMLElement | undefined;
+  let awaitingSecondG = false;
 
   const isVisibleRow = (row: HTMLElement) => {
     const hidden = row.closest('[hidden], [inert], [aria-hidden="true"]');
@@ -101,15 +110,24 @@ export function installSidebarTree(root: HTMLElement) {
       event.altKey ||
       event.ctrlKey ||
       event.metaKey ||
-      event.shiftKey
+      (event.shiftKey && event.key !== "G")
     )
       return;
     if (!(row instanceof HTMLElement) || !row.matches(ROW)) return;
     const rows = visibleRows();
     const index = rows.indexOf(row);
     if (index < 0) return;
+    // Vim aliases: j/k down and up, h/l collapse and expand, gg first row, G last row.
+    const pendingG = awaitingSecondG;
+    awaitingSecondG = event.key === "g" && !pendingG;
+    if (event.key === "g" && !pendingG) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
+    const key = (event.key === "g" ? "Home" : VIM_KEYS[event.key]) ?? event.key;
     let target: HTMLElement | undefined;
-    switch (event.key) {
+    switch (key) {
       case "ArrowDown":
         target = rows[Math.min(index + 1, rows.length - 1)];
         break;
