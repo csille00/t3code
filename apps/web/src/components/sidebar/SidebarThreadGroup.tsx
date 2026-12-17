@@ -80,7 +80,7 @@ function hasVisiblePullRequest(thread: Thread) {
 }
 
 /** The group of a heading's row id. Undefined for a thread row. */
-export const outlineGroupId = (rowId: string) => /^group:[a-z]+:(.+)$/.exec(rowId)?.[1];
+export const outlineGroupId = (rowId: string) => /^group:[a-z]+:([^~]+)/.exec(rowId)?.[1];
 /** The section a heading's row id lists in. */
 export const outlineSection = (rowId: string) => /^group:([a-z]+):/.exec(rowId)?.[1];
 
@@ -95,19 +95,28 @@ function collapseKey(section: SidebarSection, groupId: string) {
   return startsCollapsed(section) ? `${section}:${groupId}` : groupId;
 }
 
+/**
+ * A section's threads. `scope` names a project folder: the same group then gets its own
+ * heading in each folder it has threads in. Group ids never contain `~`, so the scope follows one.
+ */
+type OutlineSection = readonly [SidebarSection, readonly Thread[], scope?: string];
+
 // One outline for each group in each section. `toggled` holds collapse keys.
 function sidebarOutlines(
-  sections: ReadonlyArray<readonly [SidebarSection, readonly Thread[]]>,
+  sections: ReadonlyArray<OutlineSection>,
   toggled: ReadonlySet<string>,
   activeKey: string | null,
   settledThreads: readonly Thread[],
 ) {
   const result = new Map<string, Outline>();
   const settledGroups = threadGroups(settledThreads);
-  for (const [section, threads] of sections) {
+  for (const [section, threads, scope] of sections) {
     for (const [groupId, members] of threadGroups(threads)) {
       const keys = members.map((t) => scopedThreadKey(scopeThreadRef(t.environmentId, t.id)));
-      const id = `group:${section}:${groupId}`;
+      const id =
+        scope === undefined
+          ? `group:${section}:${groupId}`
+          : `group:${section}:${groupId}~${scope}`;
       const outline = {
         id,
         group: members[0]!.group!,
@@ -139,7 +148,7 @@ const NO_COLLAPSED_GROUPS: ReadonlyArray<string> = [];
  * sides of a hook call stops the compiler from caching the drag callbacks.
  */
 export function useSidebarOutlines(input: {
-  readonly sections: ReadonlyArray<readonly [SidebarSection, readonly Thread[]]>;
+  readonly sections: ReadonlyArray<OutlineSection>;
   readonly routeKey: string | null;
   /** Every thread key the sections list, in order. */
   readonly threadKeys: readonly string[];
