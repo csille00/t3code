@@ -99,3 +99,36 @@ describe("vimWindowDirection", () => {
     expect(vimWindowDirection(key({ ctrlKey: true, key: "x" }) as KeyboardEvent)).toBeUndefined();
   });
 });
+
+describe("nearestAreaToward with overlapping areas", () => {
+  // The composer floats over the bottom of the conversation; a details card floats top right.
+  const conversation = { left: 250, top: 0, right: 1150, bottom: 900 };
+  const composer = { left: 250, top: 760, right: 1150, bottom: 900 };
+  const details = { left: 900, top: 20, right: 1130, bottom: 300 };
+  const terminal = { left: 250, top: 900, right: 1150, bottom: 1000 };
+  const all = [
+    { area: "conversation", rect: conversation },
+    { area: "composer", rect: composer },
+    { area: "details", rect: details },
+    { area: "terminal", rect: terminal },
+  ];
+  const others = (from: string) => all.filter(({ area }) => area !== from);
+
+  it("goes up from the composer into the conversation, not the card above it", () => {
+    expect(nearestAreaToward("up", composer, { x: 1000, y: 830 }, others("composer"))).toBe(
+      "conversation",
+    );
+  });
+
+  it("goes down from the conversation's text into the composer before the terminal", () => {
+    expect(
+      nearestAreaToward("down", conversation, { x: 600, y: 400 }, others("conversation")),
+    ).toBe("composer");
+  });
+
+  it("does not treat a small floating card as a split of the area under it", () => {
+    expect(
+      nearestAreaToward("up", conversation, { x: 1000, y: 600 }, others("conversation")),
+    ).toBeUndefined();
+  });
+});

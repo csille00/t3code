@@ -58,7 +58,12 @@ function overlay(doc: Document, box: Box, style: Partial<CSSStyleDeclaration>): 
   return element;
 }
 
-export function playFocusSmear(doc: Document, from: Box | undefined, to: Box): void {
+export function playFocusSmear(
+  doc: Document,
+  from: Box | undefined,
+  to: Box,
+  options: { readonly glow?: boolean; readonly radius?: string; readonly blur?: number } = {},
+): void {
   const view = doc.defaultView;
   if (!view || typeof doc.body.animate !== "function") return;
   const reduceMotion = view.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
@@ -66,9 +71,9 @@ export function playFocusSmear(doc: Document, from: Box | undefined, to: Box): v
   if (from && !reduceMotion) {
     const trail = overlay(doc, to, {
       transformOrigin: "0 0",
-      borderRadius: "12px",
+      borderRadius: options.radius ?? "12px",
       background: "color-mix(in oklab, var(--primary) 70%, transparent)",
-      filter: "blur(10px)",
+      filter: `blur(${options.blur ?? 10}px)`,
       willChange: "transform, opacity",
     });
     trail
@@ -80,6 +85,7 @@ export function playFocusSmear(doc: Document, from: Box | undefined, to: Box): v
       .finished.finally(() => trail.remove());
   }
 
+  if (options.glow === false) return;
   const glow = overlay(doc, to, {
     borderRadius: "10px",
     boxShadow:

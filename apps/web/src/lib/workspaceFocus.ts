@@ -50,6 +50,46 @@ function focusPointIn(area: HTMLElement, active: Element | null): Point {
 }
 
 /**
+ * An overlapping area (the composer floats over the conversation) is adjacent when it reaches
+ * past `from` toward `direction`, or is a strip across most of `from` beyond the focus point.
+ * A small floating card never counts, so it cannot capture moves meant for the area under it.
+ */
+function overlapsToward(
+  direction: WorkspaceDirection,
+  from: RectLike,
+  point: Point,
+  rect: RectLike,
+): boolean {
+  const t = EDGE_TOLERANCE;
+  const intersects =
+    rect.left < from.right - t &&
+    rect.right > from.left + t &&
+    rect.top < from.bottom - t &&
+    rect.bottom > from.top + t;
+  if (!intersects) return false;
+  const reachesPast =
+    direction === "up"
+      ? rect.top < from.top - t
+      : direction === "down"
+        ? rect.bottom > from.bottom + t
+        : direction === "left"
+          ? rect.left < from.left - t
+          : rect.right > from.right + t;
+  if (reachesPast) return true;
+  const horizontal = direction === "left" || direction === "right";
+  const span = horizontal ? rect.bottom - rect.top : rect.right - rect.left;
+  const fromSpan = horizontal ? from.bottom - from.top : from.right - from.left;
+  if (span < fromSpan / 2) return false;
+  return direction === "up"
+    ? rect.bottom <= point.y + t
+    : direction === "down"
+      ? rect.top >= point.y - t
+      : direction === "left"
+        ? rect.right <= point.x + t
+        : rect.left >= point.x - t;
+}
+
+/**
  * The candidate on `direction`'s side of `from`: the nearest one, as Vim moves to the adjacent
  * window, and among equally near ones the one closest to the focus point across the move.
  */
@@ -60,7 +100,7 @@ export function nearestAreaToward<T>(
   candidates: ReadonlyArray<{ readonly area: T; readonly rect: RectLike }>,
 ): T | undefined {
   const horizontal = direction === "left" || direction === "right";
-  let best: { area: T; gap: number; drift: number } | undefined;
+  let best: { area: T; gap: number; drift: number; reach: number } | undefined;
   for (const { area, rect } of candidates) {
     const gap =
       direction === "left"
@@ -70,17 +110,31 @@ export function nearestAreaToward<T>(
           : direction === "up"
             ? from.top - rect.bottom
             : rect.top - from.bottom;
-    if (gap < -EDGE_TOLERANCE) continue;
+    if (gap < -EDGE_TOLERANCE && !overlapsToward(direction, from, point, rect)) continue;
     const [start, end, at] = horizontal
       ? [rect.top, rect.bottom, point.y]
       : [rect.left, rect.right, point.x];
     const drift = at < start ? start - at : at > end ? at - end : 0;
-    const candidate = { area, gap: Math.max(gap, 0), drift };
+    // Last, the area whose near edge is closest to the focus point: the composer under the
+    // conversation's text before a terminal further down.
+    const reach = Math.max(
+      0,
+      direction === "left"
+        ? point.x - rect.right
+        : direction === "right"
+          ? rect.left - point.x
+          : direction === "up"
+            ? point.y - rect.bottom
+            : rect.top - point.y,
+    );
+    const candidate = { area, gap: Math.max(gap, 0), drift, reach };
     if (
       !best ||
       (Math.abs(candidate.gap - best.gap) > EDGE_TOLERANCE
         ? candidate.gap < best.gap
-        : candidate.drift < best.drift)
+        : candidate.drift !== best.drift
+          ? candidate.drift < best.drift
+          : candidate.reach < best.reach)
     )
       best = candidate;
   }
