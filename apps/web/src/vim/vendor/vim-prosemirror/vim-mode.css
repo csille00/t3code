@@ -1,0 +1,87 @@
+/* Vim mode visual indicators. T3 Code: colors follow the app theme. */
+
+/* Hide native caret in non-insert modes */
+.vim-mode-normal,
+.vim-mode-visual,
+.vim-mode-visual-line {
+  caret-color: transparent;
+}
+
+/* Show native caret in insert/replace modes */
+.vim-mode-insert,
+.vim-mode-replace {
+  caret-color: auto;
+}
+
+/* Block cursor (character under cursor in normal/visual modes) */
+.vim-block-cursor {
+  background: var(--foreground);
+  color: var(--background);
+  border-radius: 1px;
+}
+
+/* Block cursor at end of line (widget) */
+.vim-block-cursor-eol {
+  background: var(--foreground);
+  border-radius: 1px;
+}
+
+/* Visual selection highlight */
+.vim-visual-selection {
+  background: color-mix(in oklab, var(--primary) 30%, transparent);
+}
+
+/* Empty selected lines need a node-level highlight. */
+.vim-visual-selection-line {
+  background: color-mix(in oklab, var(--primary) 30%, transparent);
+}
+
+/* Suppress native selection in visual modes (we use decorations instead) */
+.vim-mode-visual ::selection,
+.vim-mode-visual-line ::selection {
+  background: transparent;
+}
+
+/* Search bar */
+.vim-search-bar {
+  display: flex;
+  align-items: center;
+  padding: 4px 8px;
+  background: transparent;
+  border-top: 1px solid var(--border);
+  font-family: 'SF Mono', 'Fira Code', 'Fira Mono', 'Roboto Mono', monospace;
+  font-size: 12px;
+  min-height: 28px;
+}
+
+.vim-search-prefix {
+  color: var(--muted-foreground);
+  margin-right: 2px;
+}
+
+.vim-search-input {
+  color: var(--foreground);
+  white-space: pre;
+}
+
+.vim-search-cursor {
+  color: var(--foreground);
+  animation: vim-cursor-blink 1s step-end infinite;
+}
+
+@keyframes vim-cursor-blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+/* Search match highlights */
+.vim-search-match {
+  background: color-mix(in oklab, var(--warning, #eab308) 35%, transparent);
+  border-radius: 1px;
+}
+
+.vim-search-match-current {
+  background: color-mix(in oklab, var(--warning, #eab308) 60%, transparent);
+  border-radius: 1px;
+}

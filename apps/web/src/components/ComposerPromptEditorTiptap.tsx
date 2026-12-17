@@ -16,6 +16,7 @@ import {
 import { ReactNodeViewRenderer, NodeViewWrapper, type NodeViewProps } from "@tiptap/react";
 import { Paragraph } from "@tiptap/extension-paragraph";
 import StarterKit from "@tiptap/starter-kit";
+import { ComposerVimMode } from "../vim/composerVim";
 import { useGT } from "gt-react";
 import { newlineInCode, splitBlockKeepMarks } from "@tiptap/pm/commands";
 import { closeHistory, isHistoryTransaction } from "@tiptap/pm/history";
@@ -1223,6 +1224,8 @@ function createComposerExtensions(richText: boolean) {
           }),
         ]
       : []),
+    // Last, so chip, menu and list keys bound by the extensions above win over Vim's.
+    ComposerVimMode,
   ];
 }
 
